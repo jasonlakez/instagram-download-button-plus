@@ -2,7 +2,7 @@
 // @name                Instagram Download Button Plus
 // @name:es             Descargador de Instagram Plus
 // @namespace           instagram-download-button-plus
-// @version             1.0.16
+// @version             1.0.17
 // @description         Download or open Instagram posts, reels, stories, highlights and HD profile pictures, with the exact upload date and time in the file name
 // @description:es      Descarga o abre posts, reels, historias, destacadas y fotos de perfil HD, con fecha y hora exactas en el nombre del archivo
 // @author              ZhiYu (original), modified version
@@ -36,7 +36,7 @@
     const prefetchOnHover = true;     // busca el enlace al pasar el mouse, para que el clic sea más rápido
     const delayBetweenDownloads = 600; // ms entre archivos en "descargar todo"
 
-    const VERSION = '1.0.16';
+    const VERSION = '1.0.17';
     // si el script está instalado dos veces, funciona uno solo
     if (window.igdlPlusVersion) return;
     window.igdlPlusVersion = VERSION;
@@ -554,7 +554,7 @@
         throw new Error('No pude saber qué foto del carrusel se ve. Probá con "Descargar todo".');
     }
 
-    async function resolvePost(root, all, auto) {
+    async function resolvePost(root, all) {
         const code = findPostCode(root);
         let item = null;
         if (code) item = await mediaInfo(codeToId(code)) || await mediaFromHtml(code);
@@ -573,12 +573,6 @@
             index
         });
         if (all) return slides.map(entry);
-        if (auto) {
-            // desde el atajo, la foto actual la indica el enlace: la página puede no haber cargado
-            const known = sharedIndex >= 1 && sharedIndex <= slides.length;
-            const index = known ? sharedIndex - 1 : 0;
-            return [{ ...entry(slides[index], index), total: slides.length, guessed: !known && slides.length > 1 }];
-        }
         const index = slides.length > 1 ? carouselIndex(root, slides) : 0;
         return [entry(slides[index], index)];
     }
@@ -645,13 +639,13 @@
         return [{ url, name: username }];
     }
 
-    function resolve(btn, all, auto = false) {
+    function resolve(btn, all) {
         const kind = pageKind();
         const article = btn.closest('article');
         if (kind === 'story') return resolveStory(storyCard() || biggest(document.querySelectorAll('section')) || document.body, all);
         if (kind === 'profile' && !article) return resolveProfile();
         const root = article || btn.closest('main') || document.querySelector('[role="dialog"] article, main article, main') || document.body;
-        return resolvePost(root, all, auto);
+        return resolvePost(root, all);
     }
 
     // =================
@@ -773,7 +767,7 @@
         return panel;
     }
 
-    async function run(btn, auto = false) {
+    async function run(btn) {
         if (btn.dataset.busy) return;
         const action = btn.dataset.action;
         const isStory = pageKind() === 'story';
@@ -782,7 +776,7 @@
         // Safari bloquea las pestañas abiertas después de una espera, por eso se abre ya
         const tab = action === 'newtab' ? window.open('', '_blank') : null;
         try {
-            const entries = await resolve(btn, action === 'all', auto);
+            const entries = await resolve(btn, action === 'all');
             if (action === 'newtab') {
                 if (!entries[0].url) throw new Error('Instagram no devolvió el enlace del archivo.');
                 if (!tab) throw new Error('Safari bloqueó la pestaña nueva.');
@@ -806,22 +800,9 @@
             }
             document.getElementById('igdlp-toast')?.remove();
             if (error) toast(`Fallaron ${entries.length - files.length} de ${entries.length} archivos (v${VERSION}: ${error.message}).`);
-            if (IS_IOS && auto) {
-                // desde el atajo: el archivo ya está listo y se guarda al tocar el botón.
-                // Sin ese toque, Safari pierde el nombre del archivo
-                const { index, total, guessed } = entries[0];
-                const kind = files[0].type.startsWith('video') ? 'video' : 'foto';
-                const panel = showPanel(`Descargar ${kind}` + (total > 1 ? ` ${index + 1} de ${total}` : ''), () => {
-                    saveFile(files[0]);
-                    panel.remove();
-                });
-                if (guessed) toast(`El enlace no indica qué foto era. Esta es la 1 de ${total}.`, '#262626');
-                return;
-            }
             if (IS_IOS && files.length > 1) await saveOnIOS(files);
             else await saveOneByOne(files);
             if (error) cache.clear();
-            if (auto) toast(entries[0].guessed ? `El enlace no indica qué foto era. Se descargó la 1 de ${entries[0].total}.` : 'Descarga iniciada', '#262626');
         } catch (e) {
             tab?.close();
             cache.clear(); // el próximo intento pide enlaces nuevos
@@ -1053,34 +1034,6 @@
         else if (e.code === 'KeyL') root.querySelector('._9zm2, button[aria-label="Next"], button[aria-label="Siguiente"]')?.click();
         else if (e.code === 'KeyJ') root.querySelector('._9zm0, button[aria-label="Go back"], button[aria-label="Volver"]')?.click();
     });
-
-    // =================
-    // = Atajo de iOS  =
-    // =================
-    // El atajo abre el enlace compartido con #igdlp al final. En el iPhone aparece
-    // un botón para descargar; en la Mac, la descarga empieza sola
-    const MARK = /#igdlp\b/;
-    const openedUrl = performance.getEntriesByType('navigation')[0]?.name || '';
-    // img_index es la foto que se veía al compartir (desde 1)
-    const sharedIndex = Number((location.search + ' ' + openedUrl).match(/[?&]img_index=(\d+)/)?.[1]) || 0;
-    if (MARK.test(location.hash) || MARK.test(openedUrl)) {
-        history.replaceState(history.state, '', location.pathname + location.search);
-        toast('Buscando el archivo…', '#262626');
-        const start = Date.now();
-        const timer = setInterval(() => {
-            const kind = pageKind();
-            // un post no necesita que la página termine de cargar
-            const bar = kind === 'post' ? createBar('white', true) : document.querySelector('.igdlp-bar');
-            if (kind !== 'feed' && bar) {
-                clearInterval(timer);
-                // solo la foto, el video o la historia que se compartió
-                run(bar.querySelector('[data-action="download"]'), true);
-            } else if (Date.now() - start > 15000) {
-                clearInterval(timer);
-                toast('No se abrió la publicación. Revisá que hayas iniciado sesión en Instagram en Safari.');
-            }
-        }, 300);
-    }
 
     new MutationObserver(() => schedule()).observe(document.body, { childList: true, subtree: true });
     window.addEventListener('popstate', () => schedule());
