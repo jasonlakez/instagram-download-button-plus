@@ -2,7 +2,7 @@
 // @name                Instagram Download Button Plus
 // @name:es             Descargador de Instagram Plus
 // @namespace           instagram-download-button-plus
-// @version             1.1.0
+// @version             1.1.1
 // @description         Download or open Instagram posts, reels, stories, highlights and HD profile pictures, with the exact upload date and time in the file name
 // @description:es      Descarga o abre posts, reels, historias, destacadas y fotos de perfil HD, con fecha y hora exactas en el nombre del archivo
 // @author              ZhiYu (original), modified version
@@ -36,7 +36,7 @@
     const prefetchOnHover = true;     // busca el enlace al pasar el mouse, para que el clic sea más rápido
     const delayBetweenDownloads = 600; // ms entre archivos en "descargar todo"
 
-    const VERSION = '1.1.0';
+    const VERSION = '1.1.1';
     // si el script está instalado dos veces, funciona uno solo
     if (window.igdlPlusVersion) return;
     window.igdlPlusVersion = VERSION;
@@ -987,39 +987,44 @@
         return node;
     }
 
-    // En historias la barra va suelta en la página y se ubica a la izquierda
-    // de los controles, para no depender de la estructura interna de Instagram
+    // En historias la barra va suelta en la página, siempre debajo de los controles y a la
+    // derecha. Se mide desde el control del extremo, que no cambia de lugar entre historias
+    let storySpot = null;
+    function measureStorySpot() {
+        const card = storyCard();
+        const time = card && [...card.querySelectorAll('time')].find(shown);
+        if (!time) return null;
+        const t = time.getBoundingClientRect();
+        const middle = r => r.top + r.height / 2;
+        const last = [...card.querySelectorAll('svg')].filter(shown).map(el => el.getBoundingClientRect())
+            .filter(b => b.left >= t.right && Math.abs(middle(b) - middle(t)) < 24)
+            .sort((a, b) => b.right - a.right)[0];
+        return last ? { top: Math.round(middle(last) + 27), right: Math.round(innerWidth - last.right) } : null;
+    }
+
     function placeStoryBar() {
         let bar = document.querySelector('.igdlp-floating');
-        if (!bar) {
+        const isNew = !bar;
+        if (isNew) {
             bar = createBar('white', true);
             document.body.append(bar);
         }
-        let top = 16;
-        let right = 72;
-        const card = storyCard();
-        const time = card && [...card.querySelectorAll('time')].find(shown);
-        if (time) {
-            const t = time.getBoundingClientRect();
-            const middle = t.top + t.height / 2;
-            const icons = [...card.querySelectorAll('svg')].filter(shown).map(el => el.getBoundingClientRect())
-                .filter(b => b.left >= t.right && Math.abs(b.top + b.height / 2 - middle) < 24);
-            if (icons.length) {
-                const left = Math.min(...icons.map(b => b.left));
-                if (innerWidth > 600 && left - t.right >= bar.offsetWidth + 24) {
-                    top = Math.max(4, middle - bar.offsetHeight / 2);
-                    right = innerWidth - left + 14;
-                } else {
-                    // en el celular, o si no entra, va debajo del encabezado, a la derecha
-                    const avatars = [...card.querySelectorAll('img, canvas')].filter(shown).map(el => el.getBoundingClientRect())
-                        .filter(b => b.width >= 20 && b.width <= 72 && b.right <= t.left && Math.abs(b.top + b.height / 2 - middle) < 30);
-                    top = Math.max(middle + 26, ...avatars.map(b => b.bottom)) + 10;
-                    right = innerWidth - Math.max(...icons.map(b => b.right));
-                }
-            }
+        const spot = measureStorySpot();
+        // mientras Instagram anima el cambio de historia, la barra se queda donde estaba:
+        // solo se mueve si dos medidas seguidas coinciden
+        if (!spot) return;
+        const same = (a, b) => a && Math.abs(a.top - b.top) <= 1 && Math.abs(a.right - b.right) <= 1;
+        const placed = isNew ? null : { top: parseFloat(bar.style.top), right: parseFloat(bar.style.right) };
+        if (same(placed, spot)) {
+            storySpot = null;
+        } else if (isNew || same(storySpot, spot)) {
+            bar.style.top = spot.top + 'px';
+            bar.style.right = spot.right + 'px';
+            storySpot = null;
+        } else {
+            storySpot = spot;
+            schedule();
         }
-        bar.style.top = Math.round(top) + 'px';
-        bar.style.right = Math.round(right) + 'px';
     }
 
     // las versiones hasta la 1.0.6 usan la clase igdl-bar: se ocultan para que no se mezclen
@@ -1038,9 +1043,11 @@
 
     function scan() {
         if (lastPath !== location.pathname) {
+            // entre historias la barra se conserva, para que no parpadee
+            const keep = lastPath.startsWith('/stories/') && location.pathname.startsWith('/stories/');
             lastPath = location.pathname;
             pathSince = Date.now();
-            document.querySelectorAll('.igdlp-bar').forEach(b => b.remove());
+            document.querySelectorAll('.igdlp-bar').forEach(b => { if (!keep || !b.classList.contains('igdlp-floating')) b.remove(); });
             // reubica la barra cuando termina la animación entre historias
             for (const ms of [700, 1500]) setTimeout(schedule, ms);
         }
