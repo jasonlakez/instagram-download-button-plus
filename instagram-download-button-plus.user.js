@@ -2,7 +2,7 @@
 // @name                Instagram Download Button Plus
 // @name:es             Descargador de Instagram Plus
 // @namespace           instagram-download-button-plus
-// @version             1.0.17
+// @version             1.1.0
 // @description         Download or open Instagram posts, reels, stories, highlights and HD profile pictures, with the exact upload date and time in the file name
 // @description:es      Descarga o abre posts, reels, historias, destacadas y fotos de perfil HD, con fecha y hora exactas en el nombre del archivo
 // @author              ZhiYu (original), modified version
@@ -36,7 +36,7 @@
     const prefetchOnHover = true;     // busca el enlace al pasar el mouse, para que el clic sea más rápido
     const delayBetweenDownloads = 600; // ms entre archivos en "descargar todo"
 
-    const VERSION = '1.0.17';
+    const VERSION = '1.1.0';
     // si el script está instalado dos veces, funciona uno solo
     if (window.igdlPlusVersion) return;
     window.igdlPlusVersion = VERSION;
@@ -50,7 +50,9 @@
     const ICONS = {
         newtab: ['0 0 482.239 482.239', 'm465.016 0h-344.456c-9.52 0-17.223 7.703-17.223 17.223v86.114h-86.114c-9.52 0-17.223 7.703-17.223 17.223v344.456c0 9.52 7.703 17.223 17.223 17.223h344.456c9.52 0 17.223-7.703 17.223-17.223v-86.114h86.114c9.52 0 17.223-7.703 17.223-17.223v-344.456c0-9.52-7.703-17.223-17.223-17.223zm-120.56 447.793h-310.01v-310.01h310.011v310.01zm103.337-103.337h-68.891v-223.896c0-9.52-7.703-17.223-17.223-17.223h-223.896v-68.891h310.011v310.01z', 'Abrir en otra pestaña'],
         download: ['0 0 477.867 477.867', 'M443.733,307.2c-9.426,0-17.067,7.641-17.067,17.067v102.4c0,9.426-7.641,17.067-17.067,17.067H68.267 c-9.426,0-17.067-7.641-17.067-17.067v-102.4c0-9.426-7.641-17.067-17.067-17.067s-17.067,7.641-17.067,17.067v102.4 c0,28.277,22.923,51.2,51.2,51.2H409.6c28.277,0,51.2-22.923,51.2-51.2v-102.4C460.8,314.841,453.159,307.2,443.733,307.2z M335.947,295.134c-6.614-6.387-17.099-6.387-23.712,0L256,351.334V17.067C256,7.641,248.359,0,238.933,0 s-17.067,7.641-17.067,17.067v334.268l-56.201-56.201c-6.78-6.548-17.584-6.36-24.132,0.419c-6.388,6.614-6.388,17.099,0,23.713 l85.333,85.333c6.657,6.673,17.463,6.687,24.136,0.031c0.01-0.01,0.02-0.02,0.031-0.031l85.333-85.333 C342.915,312.486,342.727,301.682,335.947,295.134z', 'Descargar'],
-        all: ['0 0 24 24', 'M7 1h14a2 2 0 0 1 2 2v14h-2V3H7V1zM3 5h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm0 2v14h14V7H3zm6 2h2v5h2.5L10 18l-3.5-4H9V9z', 'Descargar todo']
+        all: ['0 0 24 24', 'M7 1h14a2 2 0 0 1 2 2v14h-2V3H7V1zM3 5h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm0 2v14h14V7H3zm6 2h2v5h2.5L10 18l-3.5-4H9V9z', 'Descargar todo'],
+        // solo en historias
+        mentions: ['0 0 24 24', 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10h5v-2h-5c-4.34 0-8-3.66-8-8s3.66-8 8-8 8 3.66 8 8v1.43c0 .79-.71 1.57-1.5 1.57s-1.5-.78-1.5-1.57V12c0-2.76-2.24-5-5-5s-5 2.24-5 5 2.24 5 5 5c1.38 0 2.64-.56 3.54-1.47.65.89 1.77 1.47 2.96 1.47 1.97 0 3.5-1.6 3.5-3.57V12c0-5.52-4.48-10-10-10zm0 13c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3z', 'Ver menciones']
     };
 
     // =================
@@ -626,6 +628,97 @@
         return [{ url, user, date: domDate(section), postId: id, index: 0 }];
     }
 
+    // =================
+    // =   Menciones   =
+    // =================
+    // Instagram manda las cuentas mencionadas aparte de la imagen, aunque la etiqueta
+    // sea diminuta, esté tapada o quede fuera de la pantalla
+    function mentionsOf(item) {
+        const found = new Map();
+        const add = (user, place) => {
+            if (!user?.username) return;
+            const size = v => (v === undefined || v === null ? null : Number(v));
+            const [x, y, w, h] = [place?.x, place?.y, place?.width, place?.height].map(size);
+            // x e y son el centro de la etiqueta; todo va de 0 a 1
+            const outside = (x !== null && (x < 0 || x > 1)) || (y !== null && (y < 0 || y > 1));
+            const tiny = (w !== null && w < 0.06) || (h !== null && h < 0.015);
+            const hidden = Boolean(Number(place?.is_hidden)) || outside || tiny;
+            const old = found.get(user.username);
+            // si una de las etiquetas se ve bien, la cuenta no está escondida
+            found.set(user.username, { username: user.username, name: user.full_name || old?.name || '', hidden: hidden && (!old || old.hidden) });
+        };
+        for (const m of item?.reel_mentions || []) add(m.user, m);
+        for (const s of item?.story_bloks_stickers || []) add(s.bloks_sticker?.sticker_data?.ig_mention, s);
+        return [...found.values()];
+    }
+
+    async function showMentions(btn) {
+        if (btn.dataset.busy) return;
+        btn.dataset.busy = '1';
+        btn.style.opacity = '0.4';
+        try {
+            // la historia puede avanzar durante la espera: se anota cuál era
+            const section = storyCard() || biggest(document.querySelectorAll('section')) || document.body;
+            const [, who, id] = location.pathname.match(/^\/stories\/([^/]+)(?:\/(\d+))?/) || [];
+            const highlight = who === 'highlights';
+            const storyId = highlight ? null : id || storyIdFromImage();
+            const pk = it => String(it?.pk || it?.id || '').split('_')[0];
+            let item = storyId ? await mediaInfo(storyId) : null;
+            if (!id && item?.user?.username && item.user.username !== who) item = null;
+            let list = mentionsOf(item);
+            if (!list.length) {
+                // otra fuente, por si la primera no trae las menciones
+                const found = highlight ? { id: 'highlight:' + id } : await findUserId(who, item);
+                const { reel } = await storyTray(found.id, highlight ? null : id, highlight ? null : who);
+                const same = reel && (item || storyId ? reel.items.find(i => pk(i) === (item ? pk(item) : storyId)) : currentStory(reel.items, section));
+                list = mentionsOf(same);
+                item = item || same;
+            }
+            if (!item) throw new Error('Instagram no devolvió los datos de esta historia.');
+            showMentionList(list, item.user?.username || (highlight ? domUser(section) : who), item.taken_at);
+        } catch (e) {
+            console.error('[IG Download]', e);
+            toast(e.message);
+        } finally {
+            delete btn.dataset.busy;
+            btn.style.opacity = '';
+        }
+    }
+
+    function showMentionList(list, owner, takenAt) {
+        document.getElementById('igdlp-mentions')?.remove();
+        const box = document.createElement('div');
+        box.id = 'igdlp-mentions';
+        box.style.cssText = `position:fixed;left:50%;transform:translateX(-50%);bottom:calc(${IS_IOS ? 90 : 24}px + env(safe-area-inset-bottom));z-index:2147483647;box-sizing:border-box;width:min(360px,calc(100vw - 32px));max-height:50vh;overflow:auto;padding:14px 16px;border-radius:14px;background:#262626;color:#fff;font:15px system-ui,sans-serif;box-shadow:0 4px 24px rgba(0,0,0,.5);`;
+        // que tocar la lista no cambie de historia
+        for (const type of ['click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend']) box.addEventListener(type, e => e.stopPropagation());
+        const line = (tag, text, style, parent = box) => {
+            const el = document.createElement(tag);
+            el.textContent = text;
+            el.style.cssText = style;
+            parent.append(el);
+            return el;
+        };
+        const head = line('div', '', 'display:flex;align-items:center;justify-content:space-between;gap:12px;');
+        const when = takenAt ? ', ' + new Date(takenAt * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+        line('div', `Menciones · @${owner}${when}`, 'font-weight:600;', head);
+        const close = line('button', '✕', 'min-width:44px;min-height:44px;margin:-10px -12px -10px 0;border:0;background:none;color:#fff;font-size:17px;cursor:pointer;', head);
+        close.type = 'button';
+        close.setAttribute('aria-label', 'Cerrar');
+        close.addEventListener('click', () => box.remove());
+        if (!list.length) line('div', 'Instagram no informa menciones en esta historia.', 'margin-top:8px;color:#bbb;');
+        for (const m of [...list].sort((a, b) => b.hidden - a.hidden)) {
+            const a = line('a', '', 'display:block;padding:9px 0;border-top:1px solid #444;margin-top:8px;color:#fff;text-decoration:none;');
+            a.href = `/${encodeURIComponent(m.username)}/`;
+            a.target = '_blank';
+            a.rel = 'noopener';
+            line('div', '@' + m.username, 'font-weight:600;color:#6cb8ff;', a);
+            const detail = [m.name, m.hidden ? 'posiblemente escondida' : ''].filter(Boolean).join(' · ');
+            if (detail) line('div', detail, 'font-size:13px;color:#bbb;', a);
+        }
+        document.body.append(box);
+    }
+
     async function resolveProfile() {
         const username = location.pathname.match(PROFILE_PATH)[1];
         const user = await userProfile(username).catch(() => null);
@@ -846,8 +939,8 @@
             btn.setAttribute('aria-label', title);
             btn.style.cssText = 'cursor:pointer;display:inline-flex;color:inherit;';
             btn.innerHTML = `<svg viewBox="${viewBox}" width="22" height="22" fill="currentColor"><path d="${path}"/></svg>`;
-            btn.addEventListener('click', () => run(btn));
-            if (prefetchOnHover && matchMedia('(hover: hover)').matches && action !== 'all') {
+            btn.addEventListener('click', () => (action === 'mentions' ? showMentions(btn) : run(btn)));
+            if (prefetchOnHover && matchMedia('(hover: hover)').matches && action !== 'all' && action !== 'mentions') {
                 let timer;
                 btn.addEventListener('mouseenter', () => {
                     timer = setTimeout(() => {
@@ -996,6 +1089,9 @@
             const btn = bar.querySelector('[data-action="all"]');
             const display = many ? 'inline-flex' : 'none';
             if (btn.style.display !== display) btn.style.display = display;
+            const at = bar.querySelector('[data-action="mentions"]');
+            const atDisplay = kind === 'story' && !article ? 'inline-flex' : 'none';
+            if (at.style.display !== atDisplay) at.style.display = atDisplay;
         }
     }
 
