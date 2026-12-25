@@ -2,7 +2,7 @@
 // @name                Instagram Download Button Plus
 // @name:es             Descargador de Instagram Plus
 // @namespace           instagram-download-button-plus
-// @version             1.0.13
+// @version             1.0.16
 // @description         Download or open Instagram posts, reels, stories, highlights and HD profile pictures, with the exact upload date and time in the file name
 // @description:es      Descarga o abre posts, reels, historias, destacadas y fotos de perfil HD, con fecha y hora exactas en el nombre del archivo
 // @author              ZhiYu (original), modified version
@@ -36,9 +36,7 @@
     const prefetchOnHover = true;     // busca el enlace al pasar el mouse, para que el clic sea más rápido
     const delayBetweenDownloads = 600; // ms entre archivos en "descargar todo"
 
-    const saveShortcut = 'Guardar de Instagram'; // atajo del iPhone que guarda el archivo
-
-    const VERSION = '1.0.13';
+    const VERSION = '1.0.16';
     // si el script está instalado dos veces, funciona uno solo
     if (window.igdlPlusVersion) return;
     window.igdlPlusVersion = VERSION;
@@ -775,30 +773,6 @@
         return panel;
     }
 
-    // Le pasa a Atajos el nombre y el enlace, uno por línea. Sin un toque, Safari pierde
-    // el nombre de las descargas; Atajos lo conserva.
-    function sendToShortcut(entry, isStory) {
-        if (!entry.url) throw new Error('Instagram no devolvió el enlace del archivo.');
-        // Instagram puede entregar en JPEG un archivo .heic o .webp
-        let ext = /dst-jpe?g/.test(entry.url) ? 'jpeg' : baseName(entry.url).split('.').pop().toLowerCase();
-        if (ext === 'jpg' && !replaceJpegWithJpg) ext = 'jpeg';
-        if (ext === 'jpeg' && replaceJpegWithJpg) ext = 'jpg';
-        const text = `${fileName(entry, isStory)}.${ext}\n${entry.url}`;
-        const link = `shortcuts://run-shortcut?name=${encodeURIComponent(saveShortcut)}&input=text&text=${encodeURIComponent(text)}`;
-        const open = () => { location.href = link; };
-        // queda el botón por si Safari no abre Atajos solo
-        const panel = showPanel('Guardar' + (entry.total > 1 ? ` ${entry.index + 1} de ${entry.total}` : ' archivo'), open);
-        const leave = () => {
-            if (!document.hidden) return;
-            document.removeEventListener('visibilitychange', leave);
-            panel.remove();
-        };
-        document.addEventListener('visibilitychange', leave);
-        document.getElementById('igdlp-toast')?.remove();
-        if (entry.guessed) toast(`El enlace no indica qué foto era. Esta es la 1 de ${entry.total}.`, '#262626');
-        open();
-    }
-
     async function run(btn, auto = false) {
         if (btn.dataset.busy) return;
         const action = btn.dataset.action;
@@ -816,7 +790,6 @@
                 tab.location.href = entries[0].url;
                 return;
             }
-            if (IS_IOS && auto) return sendToShortcut(entries[0], isStory);
             // primero se bajan todos y después se guardan: en Safari, guardar un archivo
             // puede cortar la bajada del siguiente
             const files = [];
@@ -833,6 +806,18 @@
             }
             document.getElementById('igdlp-toast')?.remove();
             if (error) toast(`Fallaron ${entries.length - files.length} de ${entries.length} archivos (v${VERSION}: ${error.message}).`);
+            if (IS_IOS && auto) {
+                // desde el atajo: el archivo ya está listo y se guarda al tocar el botón.
+                // Sin ese toque, Safari pierde el nombre del archivo
+                const { index, total, guessed } = entries[0];
+                const kind = files[0].type.startsWith('video') ? 'video' : 'foto';
+                const panel = showPanel(`Descargar ${kind}` + (total > 1 ? ` ${index + 1} de ${total}` : ''), () => {
+                    saveFile(files[0]);
+                    panel.remove();
+                });
+                if (guessed) toast(`El enlace no indica qué foto era. Esta es la 1 de ${total}.`, '#262626');
+                return;
+            }
             if (IS_IOS && files.length > 1) await saveOnIOS(files);
             else await saveOneByOne(files);
             if (error) cache.clear();
@@ -1072,7 +1057,8 @@
     // =================
     // = Atajo de iOS  =
     // =================
-    // El atajo abre el enlace compartido con #igdlp al final y la descarga empieza sola
+    // El atajo abre el enlace compartido con #igdlp al final. En el iPhone aparece
+    // un botón para descargar; en la Mac, la descarga empieza sola
     const MARK = /#igdlp\b/;
     const openedUrl = performance.getEntriesByType('navigation')[0]?.name || '';
     // img_index es la foto que se veía al compartir (desde 1)
